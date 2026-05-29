@@ -1,0 +1,239 @@
+@startuml
+'Library Management System - Class Diagram
+
+!theme plain
+
+' ==================== ENUMS ====================
+enum BookStatus {
+    AVAILABLE
+    BORROWED
+    RESERVED
+}
+
+enum LendingStatus {
+    ACTIVE
+    RETURNED
+    OVERDUE
+}
+
+' ==================== ENTITIES ====================
+class Book {
+    - isbn: String (final)
+    - title: String
+    - author: String
+    - publicationYear: int
+    - status: BookStatus = AVAILABLE
+    + Book(isbn, title, author, publicationYear)
+    + getters/setters()
+    + equals(isbn)
+    + hashCode()
+    + toString()
+}
+
+class Patron {
+    - patronId: String (final, UUID)
+    - name: String
+    - email: String
+    - borrowingHistory: List<LendingRecord>
+    + Patron(name, email)
+    + addToHistory(record): void
+    + getBorrowingHistory(): List<LendingRecord>
+    + toString()
+}
+
+class LendingRecord {
+    - recordId: String (final, UUID)
+    - book: Book
+    - patron: Patron
+    - checkoutDate: LocalDate
+    - returnDate: LocalDate (nullable)
+    - status: LendingStatus = ACTIVE
+    + LendingRecord(book, patron)
+    + markReturned(): void
+    + toString()
+}
+
+class Branch {
+    - branchId: String (final, UUID)
+    - name: String
+    - location: String
+    - branchInventory: BookRepository
+}
+
+' ==================== REPOSITORIES ====================
+interface IRepository<T> {
+    + save(item: T): void
+    + findById(id: String): Optional<T>
+    + findAll(): List<T>
+    + delete(id: String): void
+}
+
+class BookRepository {
+    - books: Map<String, Book>
+    + save(book: Book): void
+    + findByIsbn(isbn: String): Optional<Book>
+    + findAll(): List<Book>
+    + delete(isbn: String): void
+    + exists(isbn: String): boolean
+}
+
+class PatronRepository {
+    - patrons: Map<String, Patron>
+    + save(patron: Patron): void
+    + findById(patronId: String): Optional<Patron>
+    + findAll(): List<Patron>
+    + delete(patronId: String): void
+}
+
+' ==================== DESIGN PATTERNS - STRATEGY ====================
+interface SearchStrategy {
+    + search(books: List<Book>, query: String): List<Book>
+}
+
+class SearchByTitle {
+    + search(books, query): List<Book>
+}
+
+class SearchByAuthor {
+    + search(books, query): List<Book>
+}
+
+class SearchByISBN {
+    + search(books, query): List<Book>
+}
+
+' ==================== DESIGN PATTERNS - OBSERVER ====================
+enum LibraryEvent {
+    BOOK_CHECKED_OUT
+    BOOK_RETURNED
+    BOOK_RESERVED
+    BOOK_AVAILABLE
+}
+
+interface LibraryObserver {
+    + onEvent(event: LibraryEvent, payload: Object): void
+}
+
+class NotificationObserver {
+    - logger: Logger
+    + onEvent(event: LibraryEvent, payload: Object): void
+}
+
+' ==================== EXCEPTIONS ====================
+class BookNotFoundException {
+    + BookNotFoundException(message: String)
+}
+
+class PatronNotFoundException {
+    + PatronNotFoundException(message: String)
+}
+
+class BookNotAvailableException {
+    + BookNotAvailableException(message: String)
+}
+
+' ==================== SERVICES ====================
+class BookService {
+    - bookRepository: BookRepository
+    - observers: List<LibraryObserver>
+    - logger: Logger
+    + addBook(book: Book): void
+    + removeBook(isbn: String): void
+    + updateBook(updatedBook: Book): void
+    + search(strategy: SearchStrategy, query: String): List<Book>
+    + findByIsbn(isbn: String): Optional<Book>
+    + findAll(): List<Book>
+}
+
+class PatronService {
+    - patronRepository: PatronRepository
+    - logger: Logger
+    + registerPatron(name: String, email: String): Patron
+    + updatePatron(patronId: String, newName: String, newEmail: String): void
+    + findById(patronId: String): Optional<Patron>
+    + getBorrowingHistory(patronId: String): List<LendingRecord>
+}
+
+class LendingService {
+    - bookRepository: BookRepository
+    - patronRepository: PatronRepository
+    - observers: List<LibraryObserver>
+    - logger: Logger
+    - activeLendings: List<LendingRecord>
+    - reservations: Map<String, Queue<String>>
+    + checkoutBook(isbn: String, patronId: String): LendingRecord
+    + returnBook(isbn: String): LendingRecord
+    + reserveBook(isbn: String, patronId: String): void
+    + getActiveLendings(): List<LendingRecord>
+    + getAvailableBooks(): List<Book>
+    + getBorrowedBooks(): List<Book>
+    + transferBook(isbn: String, fromBranchId: String, toBranchId: String): void
+}
+
+class RecommendationService {
+    - patronRepository: PatronRepository
+    - bookRepository: BookRepository
+    + recommend(patronId: String, limit: int): List<Book>
+}
+
+' ==================== MAIN APPLICATION ====================
+class LibraryApp {
+    + main(args: String[]): void
+}
+
+' ==================== RELATIONSHIPS ====================
+
+' Entity Relationships
+Book "1" -- "0..*" LendingRecord : has
+Patron "1" -- "0..*" LendingRecord : has
+LendingRecord --> Book : contains
+LendingRecord --> Patron : for
+
+' Status Relationships
+Book --> BookStatus : uses
+LendingRecord --> LendingStatus : uses
+
+' Repository Relationships
+BookRepository --> Book : manages
+PatronRepository --> Patron : manages
+Branch --> BookRepository : contains
+
+' Service Dependencies
+BookService --> BookRepository : uses
+BookService --> LibraryObserver : notifies
+PatronService --> PatronRepository : uses
+LendingService --> BookRepository : uses
+LendingService --> PatronRepository : uses
+LendingService --> LendingRecord : manages
+LendingService --> LibraryObserver : notifies
+RecommendationService --> PatronRepository : uses
+RecommendationService --> BookRepository : uses
+
+' Strategy Pattern
+BookService --> SearchStrategy : uses
+SearchByTitle ..|> SearchStrategy : implements
+SearchByAuthor ..|> SearchStrategy : implements
+SearchByISBN ..|> SearchStrategy : implements
+
+' Observer Pattern
+LibraryObserver <|.. NotificationObserver : implements
+LibraryObserver --> LibraryEvent : handles
+LendingService --> LibraryEvent : fires
+
+' Exception Relationships
+BookService -.-> BookNotFoundException : throws
+BookService -.-> BookNotAvailableException : throws
+PatronService -.-> PatronNotFoundException : throws
+LendingService -.-> BookNotFoundException : throws
+LendingService -.-> PatronNotFoundException : throws
+LendingService -.-> BookNotAvailableException : throws
+
+' App Composition
+LibraryApp --> BookRepository : creates
+LibraryApp --> PatronRepository : creates
+LibraryApp --> BookService : creates
+LibraryApp --> PatronService : creates
+LibraryApp --> LendingService : creates
+LibraryApp --> RecommendationService : creates
+
+@enduml
